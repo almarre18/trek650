@@ -838,6 +838,8 @@ input[type=range]{width:100%;direction:ltr}
 #v-menu{background:linear-gradient(#00000022,#00000055),var(--bgimg) center 25%/cover no-repeat!important}
 #v-menu .tile span{color:#fff;text-shadow:0 1px 3px #000,0 0 8px #000a}
 #v-menu .tile:active{background:#ffffff33}
+#v-menu{display:none;flex-direction:column}#v-menu.on{display:flex}
+.ucount{margin:auto auto 6px;background:#0009;color:#fff;border-radius:16px;padding:6px 14px;font-size:14px;backdrop-filter:blur(4px)}
 #views{background:linear-gradient(rgba(236,241,245,.84),rgba(224,231,237,.9)),var(--bgimg) center/cover no-repeat}
 #v-desert,#v-where,#v-wpts,#v-wpt,#v-trip,#v-tracks,#v-dl,#v-coord,#v-setup{background:transparent}
 
@@ -963,7 +965,7 @@ body{font-size:17px}.row .rt b{font-size:18px}.tile span{font-size:14.5px}
   </div>
   <div id="views">
    <!-- MAIN MENU -->
-   <section class="view on" id="v-menu"><div class="grid" id="menugrid"></div></section>
+   <section class="view on" id="v-menu"><div class="grid" id="menugrid"></div><div id="ucount" class="ucount" hidden></div></section>
 
    <!-- MAP -->
    <section class="view" id="v-map">
@@ -1986,6 +1988,17 @@ async function startDL(area,existing){if(DLJOB)return toast('يوجد تنزيل
 function dlProgress(){if(!DLJOB||CURV!=='dl')return;const b=$('#dl-bar');if(!b)return;b.style.width=(DLJOB.done/DLJOB.total*100).toFixed(1)+'%';
  $('#dl-cnt').textContent=DLJOB.done.toLocaleString('en')+' / '+DLJOB.total.toLocaleString('en')+(DLJOB.skip?` (${DLJOB.skip} موجودة مسبقًا)`:'');$('#dl-sz').textContent=fmtBytes(DLJOB.bytes);$('#dl-err').textContent=DLJOB.err}
 
+/* ============ anonymous usage counter (GoatCounter) ============ */
+// Sends only an event name; no location, name, or device ID leaves the phone.
+const GC='https://almarre-trek.goatcounter.com';
+function gcHit(p,title){if(S.stats===false||!navigator.onLine)return;try{const i=new Image();
+ i.src=GC+'/count?p='+encodeURIComponent(p)+'&t='+encodeURIComponent(title)+'&e=true&s='+(window.screen?screen.width+','+screen.height+','+(window.devicePixelRatio||1):'')+'&rnd='+Math.random().toString(36).slice(2)}catch(e){}}
+function gcTrack(){const today=new Date().toISOString().slice(0,10);
+ if(!LS.get('gcInst',false)){gcHit('install','جهاز جديد');LS.set('gcInst',true)}
+ if(LS.get('gcDay','')!==today){gcHit('daily','استخدام يومي');LS.set('gcDay',today)}}
+async function gcShow(){const el=$('#ucount');const last=LS.get('gcCount',null);if(last)el.textContent='👥 '+last+' مستخدم',el.hidden=false;
+ if(!navigator.onLine)return;try{const r=await fetch(GC+'/counter/install.json');if(!r.ok)return;const j=await r.json();const n=j.count_unique||j.count;
+  if(n){LS.set('gcCount',String(n));el.textContent='👥 '+n+' مستخدم';el.hidden=false;if(CURV==='setup')renderSetup()}}catch(e){}}
 /* ============ setup ============ */
 let wakeLock=null;
 async function applyWake(){if(NATIVE){try{S.wake?await NATIVE.awake.keepAwake():await NATIVE.awake.allowSleep()}catch(e){}return}try{if(S.wake&&!wakeLock&&navigator.wakeLock){wakeLock=await navigator.wakeLock.request('screen');wakeLock.addEventListener('release',()=>wakeLock=null)}
@@ -2015,6 +2028,8 @@ function renderSetup(){const l=$('#setup-list');l.innerHTML='';
  row('مسح الخرائط المحفوظة','',()=>confirmIt('حذف جميع بلاطات الخرائط من الجهاز؟',async()=>{await tileClear();AREAS=[];LS.set('areas',AREAS);toast('تم الحذف');setBase(S.layer)},'حذف'));
  row('حذف كل النقاط','',()=>confirmIt('حذف جميع نقاط الطريق ('+WPTS.length+')؟',()=>{WPTS=[];saveW();drawWpts()},'حذف'));
  sec('حول');
+ row('عدد المستخدمين',LS.get('gcCount',null)?LS.get('gcCount')+' جهاز استخدم التطبيق':'يظهر بعد الاتصال بالإنترنت',()=>gcShow());
+ row('مشاركة إحصائيات الاستخدام','عدّ مجهول للأجهزة فقط — بدون موقع أو بيانات شخصية',()=>{S.stats=S.stats===false;saveS();renderSetup()},S.stats!==false);
  row('Trek 650','ملاح GPS للويب • بيانات الخرائط © OpenStreetMap وغيرها',()=>{});}
 function groupSheet(){const g={};WPTS.forEach(w=>{const k=w.grp||'(بدون مجموعة)';g[k]=(g[k]||0)+1});const ks=Object.keys(g);if(!ks.length)return toast('لا توجد نقاط');
  sheet('المجموعات',ks.map(k=>({t:k,s:g[k]+' نقطة',fn:()=>setTimeout(()=>{const inG=w=>(w.grp||'(بدون مجموعة)')===k;sheet(k,[
@@ -2113,7 +2128,7 @@ window.addEventListener('popstate',()=>{if(CURV!=='menu'){back();history.pushSta
 try{history.pushState(null,'',location.href)}catch(e){}
 
 /* ============ boot ============ */
-if(S.night)document.body.classList.add('night');if(S.sharp)document.body.classList.add('sharp');applyBg();renderMenu();initMap();show('menu');updSig();startGPS();applyWake();
+if(S.night)document.body.classList.add('night');if(S.sharp)document.body.classList.add('sharp');applyBg();renderMenu();setTimeout(()=>{gcTrack();gcShow()},1500);initMap();show('menu');updSig();startGPS();applyWake();
 setInterval(()=>{if(CURV==='map')renderFields($('#v-map'))},2000);
 </script>
 <script>if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});</script>
