@@ -744,6 +744,11 @@ button{font:inherit;color:inherit;cursor:pointer}
 .btn.red{background:linear-gradient(#f07070,#c22d2d);color:#fff;border-color:#8c1818}
 .btn.full{flex-basis:100%}
 .btn.big{min-height:58px;font-size:17px}
+.srch{position:sticky;top:0;z-index:5;padding:8px 10px;background:linear-gradient(#e9eff4,#dde6ed);border-bottom:1px solid #b9c6d2;display:flex;gap:6px}
+.srch .inp{flex:1;font-size:18px;padding:11px 12px}
+.srch button{width:46px;border:1px solid #7f93a6;border-radius:8px;background:linear-gradient(#fdfefe,#d3dee8);font-size:18px}
+body.night .srch{background:#0f1419;border-color:#26323d}body.night .srch button{background:#1a222b;color:#dbe4ec;border-color:#384756}
+mark{background:#ffe08a;color:inherit;border-radius:3px;padding:0 1px}
 .panel{margin:10px;background:#f7fafc;border:1px solid #b7c5d2;border-radius:10px;padding:12px;font-size:14px;line-height:1.6}
 .panel h4{margin:0 0 6px;font-size:14px}
 .note{font-size:12.5px;color:#4f6273}
@@ -985,7 +990,9 @@ body{font-size:17px}.row .rt b{font-size:18px}.tile span{font-size:14.5px}
    </section>
 
    <!-- WHERE TO -->
-   <section class="view" id="v-where"><div class="list" id="where-list"></div></section>
+   <section class="view" id="v-where">
+    <div class="srch"><input class="inp" id="where-q" type="search" placeholder="🔍 ابحث باسم المكان…" autocomplete="off" enterkeyhint="search"></div>
+    <div class="list" id="where-list"></div></section>
 
    <!-- WAYPOINT MANAGER -->
    <section class="view" id="v-wpts">
@@ -1503,7 +1510,7 @@ function stopNav(){DEST=null;LS.set('dest',null);drawDest();toast('تم إيقا
 function distStr(w){if(!POS)return '';return fmtDist(hav(POS,w))+' '+arrowFor(bearing(POS,w))}
 function arrowFor(b){const h=curHeading();const r=h!=null?b-h:b;return `<span style="display:inline-block;transform:rotate(${r}deg)">↑</span>`}
 function renderWpts(){const q=($('#wpt-search').value||'').trim().toLowerCase();const l=$('#wpt-list');
- let arr=WPTS.filter(w=>!q||w.name.toLowerCase().includes(q)||(w.grp||'').toLowerCase().includes(q));
+ let arr=WPTS.filter(w=>wMatch(w,normAr(q)));
  if(arr.length>500&&!q){arr=POS?arr.slice().sort((a,b)=>hav(POS,a)-hav(POS,b)).slice(0,500):arr.slice(-500)}
  if(POS)arr=arr.slice().sort((a,b)=>hav(POS,a)-hav(POS,b));else arr=arr.slice().reverse();
  l.innerHTML=arr.length?'':'<div class="empty">لا توجد نقاط بعد.<br>استخدم «تحديد نقطة»، أو اضغط مطوّلاً على الخريطة،<br>أو استورد ملف GPX من جهاز جارمن (≡ القائمة).</div>';
@@ -1563,20 +1570,32 @@ function pointMenu(lat,lon){sheet(fmtLL(lat,lon),[
  {t:'تنزيل الخريطة حول هذه النقطة',fn:()=>{DLMODE='area';DLB=boundsObj();go('dl')}}])}
 
 /* ============ where to ============ */
-function renderWhere(){const l=$('#where-list');l.innerHTML='';
+// Arabic-friendly search: ignore hamza forms, taa marbuta, alef maqsura, diacritics and case.
+const normAr=t=>String(t||'').toLowerCase().replace(/[ً-ٰٟـ]/g,'').replace(/[أإآٱ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/ؤ/g,'و').replace(/ئ/g,'ي').replace(/^ال(?=\S{2})/,'').trim();
+const wMatch=(w,q)=>{if(!q)return true;const n=normAr(w.name),g=normAr(w.grp),d=normAr(w.desc);return q.split(/\s+/).every(t=>n.includes(t)||g.includes(t)||d.includes(t)||normAr('ال'+w.name).includes(t))};
+function hl(name,q){const t=esc(name);if(!q)return t;const n=normAr(name);const k=q.split(/\s+/)[0];if(!k)return t;
+ // highlight only when the normalized text keeps the same length (no stripped marks)
+ if(n.length!==String(name).length)return t;const i=n.indexOf(k);return i<0?t:esc(name.slice(0,i))+'<mark>'+esc(name.slice(i,i+k.length))+'</mark>'+esc(name.slice(i+k.length))}
+let whereT=null;$('#where-q').addEventListener('input',()=>{clearTimeout(whereT);whereT=setTimeout(renderWhere,150)});
+function renderWhere(){const l=$('#where-list');l.innerHTML='';const q=normAr($('#where-q').value);
  const add=(icon,t,s,fn,id)=>{const r=document.createElement('button');r.className='row';if(id)r.dataset.id=id;r.innerHTML=`<div class="ri">${icon}</div><div class="rt"><b>${esc(t)}</b>${s?`<small>${esc(s)}</small>`:''}</div><div class="rv">${id?distStr(WPTS.find(w=>w.id===id)):''}</div>`;r.onclick=fn;l.appendChild(r)};
  const ic=(k,c)=>`<div style="width:34px;height:34px;border-radius:8px;background:${c};display:flex;align-items:center;justify-content:center">${svgI(k,24)}</div>`;
- if(DEST)add(ic('where','#d1149c'),'إيقاف الملاحة','الوجهة الحالية: '+DEST.name,stopNav);
+ if(!q){if(DEST)add(ic('where','#d1149c'),'إيقاف الملاحة','الوجهة الحالية: '+DEST.name,stopNav);
  add(ic('coord','#c0367a'),'إحداثيات','أدخل إحداثيات بأي صيغة',()=>{COEDIT=null;go('coord')});
  add(ic('tracks','#8e44c9'),'المسارات','العودة لبداية مسار أو نهايته',()=>{
   const all=[{name:'المسار الحالي',pts:CUR.pts},...TRACKS].filter(t=>t.pts.length);if(!all.length)return toast('لا توجد مسارات');
   sheet('اختر مسارًا',all.map(t=>({t:t.name,s:fmtDist(polyLen(t.pts)),fn:()=>setTimeout(()=>sheet(t.name,[
    {t:'إلى بداية المسار',fn:()=>setDest(t.pts[0][0],t.pts[0][1],'بداية '+t.name)},
-   {t:'إلى نهاية المسار',fn:()=>{const p=t.pts[t.pts.length-1];setDest(p[0],p[1],'نهاية '+t.name)}}]),30)})))});
- const s=document.createElement('div');s.className='sec';s.textContent='نقاط الطريق ('+WPTS.length+')';l.appendChild(s);
- let arr=WPTS.slice();if(POS)arr.sort((a,b)=>hav(POS,a)-hav(POS,b));
- if(!arr.length){const e=document.createElement('div');e.className='empty';e.textContent='لا توجد نقاط محفوظة';l.appendChild(e)}
- arr.forEach(w=>add(FLAG(),w.name,fmtLL(w.lat,w.lon),()=>setDest(w.lat,w.lon,w.name),w.id))}
+   {t:'إلى نهاية المسار',fn:()=>{const p=t.pts[t.pts.length-1];setDest(p[0],p[1],'نهاية '+t.name)}}]),30)})))})}
+ let arr=WPTS.filter(w=>wMatch(w,q));
+ if(q){const ex=arr.filter(w=>normAr(w.name)===q||normAr(w.name).startsWith(q)),rest=arr.filter(w=>!ex.includes(w));
+  if(POS){ex.sort((a,b)=>hav(POS,a)-hav(POS,b));rest.sort((a,b)=>hav(POS,a)-hav(POS,b))}arr=ex.concat(rest)}
+ else if(POS)arr.sort((a,b)=>hav(POS,a)-hav(POS,b));
+ const LIM=200,s=document.createElement('div');s.className='sec';
+ s.textContent=q?('نتائج البحث ('+arr.length+')'+(arr.length>LIM?' — أول '+LIM:'')):('نقاط الطريق ('+WPTS.length+')'+(arr.length>LIM?' — الأقرب '+LIM+'، ابحث للباقي':''));l.appendChild(s);
+ if(!arr.length){const e=document.createElement('div');e.className='empty';e.textContent=q?'لا توجد نتائج — جرّب جزءًا من الاسم':'لا توجد نقاط محفوظة';l.appendChild(e)}
+ arr.slice(0,LIM).forEach(w=>{add(FLAG(w.color),w.name,fmtLL(w.lat,w.lon)+(w.grp?'  •  '+w.grp:''),()=>wherePick(w),w.id);if(q)l.lastChild.querySelector('b').innerHTML=hl(w.name,q)})}
+function wherePick(w){sheet(w.name,[{t:'🧭 انطلق بالبوصلة',fn:()=>goCompass(w.lat,w.lon,w.name)},{t:'🗺 انطلق بالخريطة',fn:()=>setDest(w.lat,w.lon,w.name)},{t:'ℹ️ تفاصيل النقطة',fn:()=>openWpt(w.id)}])}
 
 /* ============ coordinates view ============ */
 let COEDIT=null,COFROM=null;
