@@ -1085,7 +1085,7 @@ body{font-size:17px}.row .rt b{font-size:18px}.tile span{font-size:14.5px}
  <div class="brand"><i></i><b>TREK 650</b><i></i></div>
 </div>
 <input type="file" id="bg-in" accept="image/*" hidden>
-<input type="file" id="pack-in" accept=".zip,application/zip" hidden>
+<input type="file" id="pack-in" hidden>
 <input type="file" id="file-in" accept=".gpx,.kml,.kmz,.xml,application/gpx+xml,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz" multiple hidden>
 
 <script>/* @preserve
@@ -1959,7 +1959,7 @@ function renderDL(){const b=$('#dl-body');
    <input class="inp" id="dl-name" style="margin-top:8px" placeholder="اسم الخريطة (مثلاً: جبال حتا)">
   </div>
   <div class="btnbar" style="padding-top:0"><button class="btn pri full" id="dl-go">⬇ ابدأ التنزيل</button></div>
-  <div class="btnbar" style="padding-top:0"><button class="btn pri full big" id="dl-base"></button><button class="btn full" id="dl-pack">📦 استيراد خريطة جاهزة (ملف ZIP)</button></div>
+  <div class="btnbar" style="padding-top:0"><button class="btn pri full big" id="dl-base"></button><button class="btn full" id="dl-pack">📦 استيراد خريطة جاهزة (ملف .trekmap أو ZIP)</button></div>
   <div class="sec">الخرائط المحفوظة على الجهاز</div><div class="list" id="dl-areas"></div>
   <div class="panel" id="dl-store"></div>`;
  $('#dm-a').onclick=()=>{DLMODE='area';renderDL()};$('#dm-t').onclick=()=>{DLMODE='trk';renderDL()};
