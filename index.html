@@ -970,7 +970,7 @@ body{font-size:17px}.row .rt b{font-size:18px}.tile span{font-size:14.5px}
   </div>
   <div id="views">
    <!-- MAIN MENU -->
-   <section class="view on" id="v-menu"><div class="grid" id="menugrid"></div><div id="ucount" class="ucount" hidden></div></section>
+   <section class="view on" id="v-menu"><div class="grid" id="menugrid"></div></section>
 
    <!-- MAP -->
    <section class="view" id="v-map">
@@ -1038,7 +1038,9 @@ body{font-size:17px}.row .rt b{font-size:18px}.tile span{font-size:14.5px}
     <div class="btnbar"><button class="btn red full" id="trip-reset">إعادة ضبط كمبيوتر الرحلة</button></div></section>
 
    <!-- TRACKS -->
-   <section class="view" id="v-tracks"><div id="trk-body"></div></section>
+   <section class="view" id="v-tracks">
+    <div class="srch"><input class="inp" id="trk-q" type="search" placeholder="🔍 ابحث باسم المسار…" autocomplete="off" enterkeyhint="search"></div>
+    <div id="trk-body"></div></section>
 
    <!-- SATELLITE / GPS -->
    <section class="view" id="v-sat">
@@ -1489,7 +1491,7 @@ function show(v){document.querySelectorAll('.view').forEach(e=>e.classList.toggl
  render(v)}
 $('#sb-back').onclick=back;
 $('#sb-menu').onclick=()=>PAGEMENU[CURV]&&PAGEMENU[CURV]();
-function refresh(){const v=CURV;if(v==='map')renderFields($('#v-map'));else if(v==='compass')drawDial();else if(v==='trip')renderTrip();else if(v==='sat')renderSat();else if(v==='where'||v==='wpts')updDistances()}
+function refresh(){const v=CURV;if(v==='map')renderFields($('#v-map'));else if(v==='compass')drawDial();else if(v==='trip')renderTrip();else if(v==='sat')renderSat();else if(v==='where'||v==='wpts')updDistances();else if(v==='tracks'&&!$('#trk-q').value&&Date.now()-(window._trkR||0)>15000){window._trkR=Date.now();renderTrkList()}}
 function render(v){({menu:renderMenu,where:renderWhere,wpts:renderWpts,wpt:renderWpt,compass:()=>{drawDial();enableCompass(false)},trip:renderTrip,tracks:renderTracks,
  sat:renderSat,dl:renderDL,desert:renderDesert,coord:renderCoord,setup:renderSetup,map:()=>renderFields($('#v-map'))}[v]||(()=>{}))()}
 
@@ -1605,11 +1607,8 @@ function renderWhere(){const l=$('#where-list');l.innerHTML='';const q=normAr($(
  const ic=(k,c)=>`<div style="width:34px;height:34px;border-radius:8px;background:${c};display:flex;align-items:center;justify-content:center">${svgI(k,24)}</div>`;
  if(!q){if(DEST)add(ic('where','#d1149c'),'إيقاف الملاحة','الوجهة الحالية: '+DEST.name,stopNav);
  add(ic('coord','#c0367a'),'إحداثيات','أدخل إحداثيات بأي صيغة',()=>{COEDIT=null;go('coord')});
- add(ic('tracks','#8e44c9'),'المسارات','العودة لبداية مسار أو نهايته',()=>{
-  const all=[{name:'المسار الحالي',pts:CUR.pts},...TRACKS].filter(t=>t.pts.length);if(!all.length)return toast('لا توجد مسارات');
-  sheet('اختر مسارًا',all.map(t=>({t:t.name,s:fmtDist(polyLen(t.pts)),fn:()=>setTimeout(()=>sheet(t.name,[
-   {t:'إلى بداية المسار',fn:()=>setDest(t.pts[0][0],t.pts[0][1],'بداية '+t.name)},
-   {t:'إلى نهاية المسار',fn:()=>{const p=t.pts[t.pts.length-1];setDest(p[0],p[1],'نهاية '+t.name)}}]),30)})))})}
+ add(ic('tracks','#8e44c9'),'المسارات','أقرب المسارات لك — بحث بالاسم',()=>{
+  if(!TRACKS.length&&CUR.pts.length<2)return toast('لا توجد مسارات');S.trkSort='near';go('tracks')})}
  let arr=WPTS.filter(w=>wMatch(w,q));
  if(q){const ex=arr.filter(w=>normAr(w.name)===q||normAr(w.name).startsWith(q)),rest=arr.filter(w=>!ex.includes(w));
   if(POS){ex.sort((a,b)=>hav(POS,a)-hav(POS,b));rest.sort((a,b)=>hav(POS,a)-hav(POS,b))}arr=ex.concat(rest)}
@@ -1800,6 +1799,39 @@ function renderSat(){const s=$('#skysvg');const acc=POS?POS.acc:null;
   <div class="note" style="margin-top:6px">ملاحظة: متصفحات الجوال لا تتيح قائمة الأقمار الفردية؛ تُعرض الدقة كدائرة حول موقعك.</div>`}
 
 /* ============ tracks ============ */
+// Nearest point of a track to the user (fast flat-earth pass, exact distance at the end).
+function trkNear(t){if(!POS||!t.pts.length)return null;const k=Math.cos(POS.lat*D2R);let bi=0,bd=Infinity;
+ for(let i=0;i<t.pts.length;i++){const p=t.pts[i],dy=p[0]-POS.lat,dx=(p[1]-POS.lon)*k,d=dx*dx+dy*dy;if(d<bd){bd=d;bi=i}}
+ const p=t.pts[bi];return {i:bi,lat:p[0],lon:p[1],d:hav(POS,{lat:p[0],lon:p[1]})}}
+function trkSheet(t,nr){nr=nr||trkNear(t);const nm=t.name,last=t.pts[t.pts.length-1];
+ const go2=(lat,lon,label,how)=>how==='c'?goCompass(lat,lon,label):setDest(lat,lon,label);
+ const it=[];
+ if(nr)it.push({t:'🧭 انطلق لأقرب نقطة على المسار (بوصلة)',s:fmtDist(nr.d)+' • '+Math.round(bearing(POS,nr))+'°',fn:()=>go2(nr.lat,nr.lon,'أقرب نقطة — '+nm,'c')},
+  {t:'🗺 انطلق لأقرب نقطة على المسار (خريطة)',fn:()=>go2(nr.lat,nr.lon,'أقرب نقطة — '+nm,'m')});
+ it.push({t:'إلى بداية المسار',s:POS?fmtDist(hav(POS,{lat:t.pts[0][0],lon:t.pts[0][1]})):'',fn:()=>go2(t.pts[0][0],t.pts[0][1],'بداية '+nm,'m')},
+  {t:'إلى نهاية المسار',s:POS?fmtDist(hav(POS,{lat:last[0],lon:last[1]})):'',fn:()=>go2(last[0],last[1],'نهاية '+nm,'m')});
+ if(t.id){it.push({t:'عرض على الخريطة',fn:()=>{t.show=true;saveT();drawTracks();follow=false;$('#locbtn').classList.remove('follow');go('map');setTimeout(()=>map.fitBounds(L.latLngBounds(t.pts.map(p=>[p[0],p[1]])).pad(.1)),60)}},
+   {t:t.show!==false?'إخفاء من الخريطة':'إظهار على الخريطة',fn:()=>{t.show=t.show===false;saveT();drawTracks();renderTrkList()}},
+   {t:'الملف الشخصي للارتفاع',fn:()=>elevProfile(t)},
+   {t:'إعادة التسمية',fn:()=>setTimeout(()=>ask('اسم المسار',t.name,v=>{t.name=v.trim()||t.name;saveT();renderTrkList()}),30)},
+   {t:'تغيير اللون',fn:()=>setTimeout(()=>sheet('اللون',TCOL.map(c=>({t:'■ '+c,sel:t.color===c,fn:()=>{t.color=c;saveT();drawTracks();renderTrkList()}}))),30)},
+   {t:'تنزيل خرائط تفصيلية على طول المسار',fn:()=>{DLMODE='trk';DLTRK=t.id;go('dl')}},
+   {t:'تصدير GPX',fn:()=>exportGPX([],[t],t.name)},
+   {t:'حذف',fn:()=>setTimeout(()=>confirmIt('حذف المسار «'+t.name+'»؟',()=>{TRACKS=TRACKS.filter(x=>x!==t);saveT();drawTracks();renderTrkList()},'حذف'),30)})}
+ sheet(nm,it)}
+let trkT=null;$('#trk-q').addEventListener('input',()=>{clearTimeout(trkT);trkT=setTimeout(renderTrkList,150)});
+function renderTrkList(){const l=$('#t-list'),hd=$('#t-head');if(!l)return;l.innerHTML='';
+ const q=normAr($('#trk-q').value),sort=POS?(S.trkSort||'near'):'new';
+ let arr=TRACKS.filter(t=>!q||q.split(/\s+/).every(w=>normAr(t.name).includes(w)||normAr(t.reg).includes(w)));
+ const nr=new Map();if(POS)arr.forEach(t=>nr.set(t,trkNear(t)));
+ if(sort==='near')arr.sort((a,b)=>(nr.get(a)||{d:1e12}).d-(nr.get(b)||{d:1e12}).d);else arr=arr.slice().reverse();
+ const LIM=150;hd.textContent=(q?'نتائج البحث ':'المسارات المحفوظة ')+'('+arr.length+')'+(arr.length>LIM?(sort==='near'?' — الأقرب ':' — أحدث ')+LIM:'');
+ $('#t-sort').innerHTML=POS?`<button class="chip ${sort==='near'?'on':''}" data-s="near">📍 الأقرب لي</button><button class="chip ${sort==='new'?'on':''}" data-s="new">🕒 الأحدث</button>`:'<span class="note">رتّب حسب الأقرب بعد التقاط إشارة GPS</span>';
+ $('#t-sort').querySelectorAll('button').forEach(b=>b.onclick=()=>{S.trkSort=b.dataset.s;saveS();renderTrkList()});
+ if(!arr.length){l.innerHTML=q?'<div class="empty">لا توجد نتائج — جرّب جزءًا من الاسم</div>':'<div class="empty">لا توجد مسارات محفوظة.<br>يمكنك استيراد مسارات GPX من جهاز جارمن عبر ≡</div>';return}
+ arr.slice(0,LIM).forEach(t=>{const n=nr.get(t),r=document.createElement('button');r.className='row';
+  r.innerHTML=`<div class="ri" style="display:flex;align-items:center;justify-content:center"><i style="width:26px;height:8px;border-radius:4px;background:${t.color}"></i></div><div class="rt"><b>${q?hl(t.name,q):esc(t.name)}</b><small>طوله ${fmtDist(polyLen(t.pts))}${t.show===false?' • مخفي':''}</small></div><div class="rv">${n?'<b>'+fmtDist(n.d)+'</b> '+arrowFor(bearing(POS,n)):''}</div>`;
+  r.onclick=()=>trkSheet(t,n);l.appendChild(r)})}
 function renderTracks(){const b=$('#trk-body');const len=polyLen(CUR.pts);
  let h=`<div class="panel"><h4>المسار الحالي</h4>
   <div class="kv"><span>التسجيل</span><b style="direction:rtl;color:${S.trackRec?'#0a8a2a':'#b22'}">${S.trackRec?'● يعمل':'متوقف'}</b></div>
@@ -1808,7 +1840,7 @@ function renderTracks(){const b=$('#trk-body');const len=polyLen(CUR.pts);
  </div><div class="btnbar" style="padding-top:0">
   <button class="btn ${S.trackRec?'':'pri'}" id="t-rec">${S.trackRec?'⏸ إيقاف التسجيل':'⏺ بدء التسجيل'}</button>
   <button class="btn pri" id="t-save">حفظ المسار</button><button class="btn red" id="t-clr">مسح المسار الحالي</button></div>
- <div class="sec">المسارات المحفوظة (${TRACKS.length})</div><div class="list" id="t-list"></div>`;
+ <div class="sec" id="t-head"></div><div class="chips" id="t-sort" style="padding:8px 10px"></div><div class="list" id="t-list"></div>`;
  b.innerHTML=h;
  $('#t-rec').onclick=()=>{S.trackRec=!S.trackRec;saveS();updSig();if(NATIVE)startNativeGPS();renderTracks()};
  $('#t-save').onclick=()=>{if(CUR.pts.length<2)return toast('المسار الحالي فارغ');
@@ -1816,20 +1848,7 @@ function renderTracks(){const b=$('#trk-body');const len=polyLen(CUR.pts);
    TRACKS.push({id:uid(),name:v.trim()||'مسار',color:TCOL[TRACKS.length%TCOL.length],pts:CUR.pts,show:true,time:Date.now()});CUR={pts:[]};
    if(saveT()){saveC();drawTracks();drawCur();renderTracks();toast('تم حفظ المسار')}})};
  $('#t-clr').onclick=()=>confirmIt('مسح المسار الحالي؟ (لن تُحذف المسارات المحفوظة)',()=>{CUR={pts:[]};saveC();drawCur();renderTracks()},'مسح');
- const l=$('#t-list');
- if(!TRACKS.length)l.innerHTML='<div class="empty">لا توجد مسارات محفوظة.<br>يمكنك استيراد مسارات GPX من جهاز جارمن عبر ≡</div>';
- TRACKS.slice().reverse().forEach(t=>{const r=document.createElement('button');r.className='row';
-  r.innerHTML=`<div class="ri" style="display:flex;align-items:center;justify-content:center"><i style="width:26px;height:8px;border-radius:4px;background:${t.color}"></i></div><div class="rt"><b>${esc(t.name)}</b><small>${fmtDist(polyLen(t.pts))} • ${t.pts.length} نقطة</small></div><div class="rv">${t.show!==false?'👁':'—'}</div>`;
-  r.onclick=()=>sheet(t.name,[
-   {t:'عرض على الخريطة',fn:()=>{t.show=true;saveT();drawTracks();follow=false;$('#locbtn').classList.remove('follow');go('map');setTimeout(()=>map.fitBounds(L.latLngBounds(t.pts.map(p=>[p[0],p[1]])).pad(.1)),60)}},
-   {t:t.show!==false?'إخفاء من الخريطة':'إظهار على الخريطة',fn:()=>{t.show=t.show===false;saveT();drawTracks();renderTracks()}},
-   {t:'الملف الشخصي للارتفاع',fn:()=>elevProfile(t)},
-   {t:'إعادة التسمية',fn:()=>setTimeout(()=>ask('اسم المسار',t.name,v=>{t.name=v.trim()||t.name;saveT();renderTracks()}),30)},
-   {t:'تغيير اللون',fn:()=>setTimeout(()=>sheet('اللون',TCOL.map(c=>({t:'■ '+c,sel:t.color===c,fn:()=>{t.color=c;saveT();drawTracks();renderTracks()}}))),30)},
-   {t:'تنزيل خرائط تفصيلية على طول المسار',fn:()=>{DLMODE='trk';DLTRK=t.id;go('dl')}},
-   {t:'تصدير GPX',fn:()=>exportGPX([],[t],t.name)},
-   {t:'حذف',fn:()=>setTimeout(()=>confirmIt('حذف المسار «'+t.name+'»؟',()=>{TRACKS=TRACKS.filter(x=>x!==t);saveT();drawTracks();renderTracks()},'حذف'),30)}]);
-  l.appendChild(r)})}
+ renderTrkList()}
 function elevProfile(t){const pts=t.pts.filter(p=>p[2]!=null);const o=$('#ovl');o.querySelector('.sh-title').textContent='الارتفاع — '+t.name;
  const b=o.querySelector('.sh-body');o.querySelector('.sh-foot').innerHTML='<button class="btn">إغلاق</button>';o.querySelector('.sh-foot').firstChild.onclick=closeOvl;
  if(pts.length<2){b.innerHTML='<div class="empty">لا تتوفر بيانات ارتفاع لهذا المسار</div>';o.classList.add('on');return}
@@ -2057,9 +2076,6 @@ function gcHit(p,title){if(S.stats===false||!navigator.onLine)return;try{const i
 function gcTrack(){const today=new Date().toISOString().slice(0,10);
  if(!LS.get('gcInst',false)){gcHit('install','جهاز جديد');LS.set('gcInst',true)}
  if(LS.get('gcDay','')!==today){gcHit('daily','استخدام يومي');LS.set('gcDay',today)}}
-async function gcShow(){const el=$('#ucount');const last=LS.get('gcCount',null);if(last)el.textContent='👥 '+last+' مستخدم',el.hidden=false;
- if(!navigator.onLine)return;try{const r=await fetch(GC+'/counter/install.json');if(!r.ok)return;const j=await r.json();const n=j.count_unique||j.count;
-  if(n){LS.set('gcCount',String(n));el.textContent='👥 '+n+' مستخدم';el.hidden=false;if(CURV==='setup')renderSetup()}}catch(e){}}
 /* ============ setup ============ */
 let wakeLock=null;
 async function applyWake(){if(NATIVE){try{S.wake?await NATIVE.awake.keepAwake():await NATIVE.awake.allowSleep()}catch(e){}return}try{if(S.wake&&!wakeLock&&navigator.wakeLock){wakeLock=await navigator.wakeLock.request('screen');wakeLock.addEventListener('release',()=>wakeLock=null)}
@@ -2089,7 +2105,6 @@ function renderSetup(){const l=$('#setup-list');l.innerHTML='';
  row('مسح الخرائط المحفوظة','',()=>confirmIt('حذف جميع بلاطات الخرائط من الجهاز؟',async()=>{await tileClear();AREAS=[];LS.set('areas',AREAS);ULAY.forEach(u=>delete LAYERS['u_'+u.id]);ULAY=[];LS.set('ulayers',ULAY);toast('تم الحذف');setBase(S.layer)},'حذف'));
  row('حذف كل النقاط','',()=>confirmIt('حذف جميع نقاط الطريق ('+WPTS.length+')؟',()=>{WPTS=[];saveW();drawWpts()},'حذف'));
  sec('حول');
- row('عدد المستخدمين',LS.get('gcCount',null)?LS.get('gcCount')+' جهاز استخدم التطبيق':'يظهر بعد الاتصال بالإنترنت',()=>gcShow());
  row('مشاركة إحصائيات الاستخدام','عدّ مجهول للأجهزة فقط — بدون موقع أو بيانات شخصية',()=>{S.stats=S.stats===false;saveS();renderSetup()},S.stats!==false);
  row('Trek 650','ملاح GPS للويب • بيانات الخرائط © OpenStreetMap وغيرها',()=>{});}
 function groupSheet(){const g={};WPTS.forEach(w=>{const k=w.grp||'(بدون مجموعة)';g[k]=(g[k]||0)+1});const ks=Object.keys(g);if(!ks.length)return toast('لا توجد نقاط');
@@ -2189,7 +2204,7 @@ window.addEventListener('popstate',()=>{if(CURV!=='menu'){back();history.pushSta
 try{history.pushState(null,'',location.href)}catch(e){}
 
 /* ============ boot ============ */
-if(S.night)document.body.classList.add('night');if(S.sharp)document.body.classList.add('sharp');applyBg();renderMenu();setTimeout(()=>{gcTrack();gcShow()},1500);setTimeout(askBase,2500);initMap();show('menu');updSig();startGPS();applyWake();
+if(S.night)document.body.classList.add('night');if(S.sharp)document.body.classList.add('sharp');applyBg();renderMenu();setTimeout(gcTrack,1500);setTimeout(askBase,2500);initMap();show('menu');updSig();startGPS();applyWake();
 setInterval(()=>{if(CURV==='map')renderFields($('#v-map'))},2000);
 </script>
 <script>if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});</script>
