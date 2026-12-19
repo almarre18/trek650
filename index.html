@@ -761,6 +761,10 @@ mark{background:#ffe08a;color:inherit;border-radius:3px;padding:0 1px}
 #map{flex:1;position:relative;background:#e8e4d8}
 .leaflet-container{direction:ltr;font-family:inherit;background:#e8e4d8}
 .mapbtns{position:absolute;left:8px;top:64px;z-index:600;display:flex;flex-direction:column;gap:8px}
+#trkbtn.off{opacity:.55}#trkbtn.solo{background:linear-gradient(#a96be0,#7a2ccf);color:#fff}
+#trksolo{position:absolute;left:66px;right:8px;top:64px;z-index:600;display:none;align-items:center;gap:6px;background:#2b1a3ef0;color:#fff;border-radius:10px;padding:6px 8px 6px 10px;font-size:14px;box-shadow:0 2px 6px #0006}
+#trksolo.on{display:flex}#trksolo b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#trksolo button{border:0;border-radius:8px;padding:7px 10px;background:#ffffff26;color:#fff;font-size:13px;font-weight:700;flex:none}
 .mbtn{width:50px;height:50px;border-radius:10px;border:1px solid #1d2a36;background:linear-gradient(#ffffffee,#d5dfe8ee);
  font-size:28px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 5px #0006;line-height:1}
 .mbtn:active{background:#b9cde0}
@@ -982,7 +986,9 @@ body{font-size:17px}.row .rt b{font-size:18px}.tile span{font-size:14.5px}
     <div class="mapbtns">
      <button class="mbtn" id="zin" aria-label="تكبير">+</button>
      <button class="mbtn" id="zout" aria-label="تصغير">−</button>
+     <button class="mbtn" id="trkbtn" aria-label="المسارات"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="19" r="2.6" fill="currentColor"/><path d="M16 7c-3 2-8 1-8 5s6 2 6 5" stroke-dasharray="2.5 3"/></svg></button>
     </div>
+    <div id="trksolo"></div>
     <button class="mbtn follow" id="locbtn" aria-label="موقعي"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/></svg></button>
     <div id="scaleTxt"></div>
     <svg id="cross" viewBox="0 0 34 34"><path d="M17 0v13M17 21v13M0 17h13M21 17h13" stroke="#000" stroke-width="3"/><path d="M17 0v13M17 21v13M0 17h13M21 17h13" stroke="#fff" stroke-width="1.2"/></svg>
@@ -1335,6 +1341,7 @@ function initMap(){
  destLine=L.polyline([],{color:'#d1149c',weight:5,opacity:.85}).addTo(map);
  accCircle=L.circle([0,0],{radius:1,color:'#1565d8',weight:1,fillOpacity:.08,interactive:false});
  posMarker=L.marker([0,0],{icon:L.divIcon({className:'',html:'<div class="pos-ic">'+DOT+'</div>',iconSize:[40,40],iconAnchor:[20,20]}),interactive:false,zIndexOffset:1000});
+ $('#trkbtn').onclick=trkBtnSheet;
  $('#zin').onclick=()=>map.zoomIn();$('#zout').onclick=()=>map.zoomOut();
  $('#locbtn').onclick=()=>{follow=true;$('#locbtn').classList.add('follow');$('#cross').classList.remove('on');if(POS)map.setView([POS.lat,POS.lon],Math.max(map.getZoom(),15));else toast('بانتظار إشارة GPS…');updMapInfo()};
  map.on('dragstart',()=>{follow=false;$('#locbtn').classList.remove('follow');$('#cross').classList.add('on')});
@@ -1352,7 +1359,30 @@ function drawWpts(){if(!map)return;wptLayer.clearLayers();if(S.hideWpts)return;c
  vis.forEach(w=>{L.marker([w.lat,w.lon],{icon:L.divIcon({className:'',html:`<div class="wpt-ic">${FLAG(w.color)}${many?'':`<span>${esc(w.name)}</span>`}</div>`,iconSize:[24,28],iconAnchor:[4,27]}),title:w.name})
  .on('click',()=>{if(!MEAS.on)openWpt(w.id)}).addTo(wptLayer)})}
 const TCOL=['#e8213a','#0b8f3a','#7a2ccf','#ff8c00','#00838f','#c2185b','#4e342e','#1a237e'];
-function drawTracks(){trkLayer.clearLayers();TRACKS.forEach(t=>{if(t.show!==false&&t.pts.length>1)L.polyline(t.pts.map(p=>[p[0],p[1]]),{color:t.color||'#e8213a',weight:4,opacity:.85}).addTo(trkLayer)})}
+/* track visibility on the map: S.trkMode = 'all' | 'none'; S.trkSolo = id of the only track shown */
+let trkRend=null;
+function drawTracks(){trkLayer.clearLayers();if(!trkRend)trkRend=L.canvas({padding:.3,tolerance:14});
+ const solo=S.trkSolo&&TRACKS.find(t=>t.id===S.trkSolo);if(S.trkSolo&&!solo)S.trkSolo=null;
+ const list=solo?[solo]:S.trkMode==='none'?[]:TRACKS.filter(t=>t.show!==false);
+ list.forEach(t=>{if(t.pts.length<2)return;const ll=t.pts.map(p=>[p[0],p[1]]);
+  if(solo)L.polyline(ll,{renderer:trkRend,color:'#fff',weight:10,opacity:.9,interactive:false}).addTo(trkLayer);
+  L.polyline(ll,{renderer:trkRend,color:t.color||'#e8213a',weight:solo?6:4,opacity:.9}).on('click',e=>{L.DomEvent.stopPropagation(e);if(MEAS.on||DLSEL)return;trkPick(t)}).addTo(trkLayer)});
+ trkUI()}
+function trkUI(){const b=$('#trkbtn'),bar=$('#trksolo');if(!b)return;const solo=S.trkSolo&&TRACKS.find(t=>t.id===S.trkSolo);
+ b.classList.toggle('off',!solo&&S.trkMode==='none');b.classList.toggle('solo',!!solo);
+ if(solo){bar.innerHTML=`<b>〰 ${esc(solo.name)}</b><button id="ts-opt">خيارات</button><button id="ts-all">إظهار الكل</button>`;bar.classList.add('on');
+  $('#ts-opt').onclick=()=>trkSheet(solo);$('#ts-all').onclick=()=>trkShowAll()}else{bar.classList.remove('on');bar.innerHTML=''}}
+function trkSolo(t,fit){S.trkSolo=t.id;saveS();drawTracks();if(fit&&map)map.fitBounds(L.latLngBounds(t.pts.map(p=>[p[0],p[1]])).pad(.15),{maxZoom:15})}
+function trkShowAll(){S.trkSolo=null;S.trkMode='all';saveS();drawTracks();toast('إظهار كل المسارات')}
+function trkPick(t){if(S.trkSolo!==t.id){trkSolo(t,false);toast('تم اختيار «'+t.name+'» — اختفت المسارات الأخرى',3000)}else trkSheet(t)}
+function trkBtnSheet(){const n=TRACKS.length,solo=S.trkSolo&&TRACKS.find(t=>t.id===S.trkSolo);if(!n)return toast('لا توجد مسارات محفوظة');
+ sheet('المسارات على الخريطة',[
+  {t:'👁 إظهار كل المسارات',s:n+' مسار',sel:!solo&&S.trkMode!=='none',fn:trkShowAll},
+  {t:'🚫 إخفاء كل المسارات',sel:!solo&&S.trkMode==='none',fn:()=>{S.trkSolo=null;S.trkMode='none';saveS();drawTracks()}},
+  {t:'〰 اختيار مسار واحد',s:'الأقرب لك أولًا — تختفي باقي المسارات',fn:()=>setTimeout(trkChooser,30)},
+  ...(solo?[{t:'خيارات المسار المختار',s:solo.name,fn:()=>setTimeout(()=>trkSheet(solo),30)}]:[])])}
+function trkChooser(){let arr=TRACKS.slice();const nr=new Map();if(POS){arr.forEach(t=>nr.set(t,trkNear(t)));arr.sort((a,b)=>(nr.get(a)||{d:1e12}).d-(nr.get(b)||{d:1e12}).d)}else arr.reverse();
+ sheet('اختر المسار',arr.slice(0,200).map(t=>{const n=nr.get(t);return {t:t.name,s:(n?'يبعد '+fmtDist(n.d)+' • ':'')+'طوله '+fmtDist(polyLen(t.pts)),sel:S.trkSolo===t.id,fn:()=>trkSolo(t,true)}}))}
 function drawCur(){curLine.setLatLngs(CUR.pts.map(p=>[p[0],p[1]]))}
 function drawDest(){if(destMarker){map.removeLayer(destMarker);destMarker=null}
  if(!DEST){destLine.setLatLngs([]);return}
@@ -1810,7 +1840,8 @@ function trkSheet(t,nr){nr=nr||trkNear(t);const nm=t.name,last=t.pts[t.pts.lengt
   {t:'🗺 انطلق لأقرب نقطة على المسار (خريطة)',fn:()=>go2(nr.lat,nr.lon,'أقرب نقطة — '+nm,'m')});
  it.push({t:'إلى بداية المسار',s:POS?fmtDist(hav(POS,{lat:t.pts[0][0],lon:t.pts[0][1]})):'',fn:()=>go2(t.pts[0][0],t.pts[0][1],'بداية '+nm,'m')},
   {t:'إلى نهاية المسار',s:POS?fmtDist(hav(POS,{lat:last[0],lon:last[1]})):'',fn:()=>go2(last[0],last[1],'نهاية '+nm,'m')});
- if(t.id){it.push({t:'عرض على الخريطة',fn:()=>{t.show=true;saveT();drawTracks();follow=false;$('#locbtn').classList.remove('follow');go('map');setTimeout(()=>map.fitBounds(L.latLngBounds(t.pts.map(p=>[p[0],p[1]])).pad(.1)),60)}},
+ if(t.id){it.push({t:'〰 إظهار هذا المسار فقط على الخريطة',s:'تختفي باقي المسارات',fn:()=>{follow=false;$('#locbtn').classList.remove('follow');if(CURV!=='map')go('map');setTimeout(()=>trkSolo(t,true),60)}},
+   {t:'عرض على الخريطة مع باقي المسارات',fn:()=>{t.show=true;S.trkSolo=null;S.trkMode='all';saveS();saveT();drawTracks();follow=false;$('#locbtn').classList.remove('follow');go('map');setTimeout(()=>map.fitBounds(L.latLngBounds(t.pts.map(p=>[p[0],p[1]])).pad(.1)),60)}},
    {t:t.show!==false?'إخفاء من الخريطة':'إظهار على الخريطة',fn:()=>{t.show=t.show===false;saveT();drawTracks();renderTrkList()}},
    {t:'الملف الشخصي للارتفاع',fn:()=>elevProfile(t)},
    {t:'إعادة التسمية',fn:()=>setTimeout(()=>ask('اسم المسار',t.name,v=>{t.name=v.trim()||t.name;saveT();renderTrkList()}),30)},
@@ -2076,12 +2107,15 @@ function gcHit(p,title){if(S.stats===false||!navigator.onLine)return;try{const i
 function gcTrack(){const today=new Date().toISOString().slice(0,10);
  if(!LS.get('gcInst',false)){gcHit('install','جهاز جديد');LS.set('gcInst',true)}
  if(LS.get('gcDay','')!==today){gcHit('daily','استخدام يومي');LS.set('gcDay',today)}}
+// User count shown only in Settings (fetched when the Settings page opens).
+async function gcCount(){if(!navigator.onLine)return;try{const r=await fetch(GC+'/counter/install.json');if(!r.ok)return;const j=await r.json();const n=j.count_unique||j.count;
+ if(n&&String(n)!==LS.get('gcCount',null)){LS.set('gcCount',String(n));if(CURV==='setup')renderSetup()}}catch(e){}}
 /* ============ setup ============ */
 let wakeLock=null;
 async function applyWake(){if(NATIVE){try{S.wake?await NATIVE.awake.keepAwake():await NATIVE.awake.allowSleep()}catch(e){}return}try{if(S.wake&&!wakeLock&&navigator.wakeLock){wakeLock=await navigator.wakeLock.request('screen');wakeLock.addEventListener('release',()=>wakeLock=null)}
  else if(!S.wake&&wakeLock){wakeLock.release();wakeLock=null}}catch(e){}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')applyWake();else{saveC();LS.set('trip',TRIP)}});
-function renderSetup(){const l=$('#setup-list');l.innerHTML='';
+function renderSetup(){if(!renderSetup._t||Date.now()-renderSetup._t>60000){renderSetup._t=Date.now();setTimeout(gcCount,50)}const l=$('#setup-list');l.innerHTML='';
  const row=(t,s,fn,sw)=>{const r=document.createElement('button');r.className='row';r.innerHTML=`<div class="rt"><b>${esc(t)}</b>${s?`<small>${esc(s)}</small>`:''}</div>${sw!=null?`<div class="sw ${sw?'on':''}"></div>`:''}`;r.onclick=fn;l.appendChild(r)};
  const sec=t=>{const d=document.createElement('div');d.className='sec';d.textContent=t;l.appendChild(d)};
  sec('صيغة الموقع');
@@ -2105,6 +2139,7 @@ function renderSetup(){const l=$('#setup-list');l.innerHTML='';
  row('مسح الخرائط المحفوظة','',()=>confirmIt('حذف جميع بلاطات الخرائط من الجهاز؟',async()=>{await tileClear();AREAS=[];LS.set('areas',AREAS);ULAY.forEach(u=>delete LAYERS['u_'+u.id]);ULAY=[];LS.set('ulayers',ULAY);toast('تم الحذف');setBase(S.layer)},'حذف'));
  row('حذف كل النقاط','',()=>confirmIt('حذف جميع نقاط الطريق ('+WPTS.length+')؟',()=>{WPTS=[];saveW();drawWpts()},'حذف'));
  sec('حول');
+ row('👥 عدد المستخدمين',LS.get('gcCount',null)?'\u202B'+LS.get('gcCount')+' جهاز استخدم التطبيق\u202C':(navigator.onLine?'جارٍ التحميل…':'يظهر بعد الاتصال بالإنترنت'),()=>gcCount());
  row('مشاركة إحصائيات الاستخدام','عدّ مجهول للأجهزة فقط — بدون موقع أو بيانات شخصية',()=>{S.stats=S.stats===false;saveS();renderSetup()},S.stats!==false);
  row('Trek 650','ملاح GPS للويب • بيانات الخرائط © OpenStreetMap وغيرها',()=>{});}
 function groupSheet(){const g={};WPTS.forEach(w=>{const k=w.grp||'(بدون مجموعة)';g[k]=(g[k]||0)+1});const ks=Object.keys(g);if(!ks.length)return toast('لا توجد نقاط');
