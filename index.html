@@ -1060,7 +1060,7 @@ body{font-size:17px}.row .rt b{font-size:18px}.tile span{font-size:14.5px}
    <!-- COORDINATES -->
    <section class="view" id="v-coord">
     <div class="panel">
-     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h4 style="margin:0">أدخل الإحداثيات</h4><button class="chip" id="co-mode"></button></div>
+     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h4 style="margin:0">أدخل الإحداثيات</h4></div>
      <div id="dp-wrap">
       <div class="chips" id="dp-fmts" style="margin:10px 0 2px;direction:ltr"></div>
       <div id="dp"></div>
@@ -1145,7 +1145,11 @@ function project(a,dist,brg){const R=6371008.8,d=dist/R,t=brg*D2R,f1=a.lat*D2R,l
  const f2=Math.asin(Math.sin(f1)*Math.cos(d)+Math.cos(f1)*Math.sin(d)*Math.cos(t));
  const l2=l1+Math.atan2(Math.sin(t)*Math.sin(d)*Math.cos(f1),Math.cos(d)-Math.sin(f1)*Math.sin(f2));
  return {lat:f2*R2D,lon:((l2*R2D+540)%360)-180}}
-function polyLen(pts){let d=0;for(let i=1;i<pts.length;i++)d+=hav({lat:pts[i-1][0],lon:pts[i-1][1]},{lat:pts[i][0],lon:pts[i][1]});return d}
+// A recorded track is split where recording paused (gap > 5 min) or the fix jumped (> 2 km), so no straight lines are drawn across the gap.
+function isGap(a,b,d){return a[3]&&b[3]&&((b[3]-a[3])>300000||d>2000)}
+function segs(pts){const out=[];let cur=[];for(let i=0;i<pts.length;i++){const p=pts[i];
+ if(i&&isGap(pts[i-1],p,hav({lat:pts[i-1][0],lon:pts[i-1][1]},{lat:p[0],lon:p[1]}))){if(cur.length)out.push(cur);cur=[]}cur.push(p)}if(cur.length)out.push(cur);return out}
+function polyLen(pts){let d=0;for(let i=1;i<pts.length;i++){const k=hav({lat:pts[i-1][0],lon:pts[i-1][1]},{lat:pts[i][0],lon:pts[i][1]});if(!isGap(pts[i-1],pts[i],k))d+=k}return d}
 function polyArea(pts){ // spherical polygon area, m²
  if(pts.length<3)return 0;const R=6371008.8;let s=0;
  for(let i=0;i<pts.length;i++){const p1=pts[i],p2=pts[(i+1)%pts.length];s+=(p2.lng-p1.lng)*D2R*(2+Math.sin(p1.lat*D2R)+Math.sin(p2.lat*D2R))}
@@ -1371,7 +1375,7 @@ let trkRend=null;
 function drawTracks(){trkLayer.clearLayers();if(!trkRend)trkRend=L.canvas({padding:.3,tolerance:14});
  const solo=S.trkSolo&&TRACKS.find(t=>t.id===S.trkSolo);if(S.trkSolo&&!solo)S.trkSolo=null;
  const list=solo?[solo]:S.trkMode==='none'?[]:TRACKS.filter(t=>t.show!==false);
- list.forEach(t=>{if(t.pts.length<2)return;const ll=t.pts.map(p=>[p[0],p[1]]);
+ list.forEach(t=>{if(t.pts.length<2)return;const ll=segs(t.pts).map(g=>g.map(p=>[p[0],p[1]]));
   if(solo)L.polyline(ll,{renderer:trkRend,color:'#fff',weight:10,opacity:.9,interactive:false}).addTo(trkLayer);
   L.polyline(ll,{renderer:trkRend,color:t.color||'#e8213a',weight:solo?6:4,opacity:.9}).on('click',e=>{L.DomEvent.stopPropagation(e);if(MEAS.on||DLSEL)return;trkPick(t)}).addTo(trkLayer)});
  trkUI()}
@@ -1390,7 +1394,7 @@ function trkBtnSheet(){const n=TRACKS.length,solo=S.trkSolo&&TRACKS.find(t=>t.id
   ...(solo?[{t:'خيارات المسار المختار',s:solo.name,fn:()=>setTimeout(()=>trkSheet(solo),30)}]:[])])}
 function trkChooser(){let arr=TRACKS.slice();const nr=new Map();if(POS){arr.forEach(t=>nr.set(t,trkNear(t)));arr.sort((a,b)=>(nr.get(a)||{d:1e12}).d-(nr.get(b)||{d:1e12}).d)}else arr.reverse();
  sheet('اختر المسار',arr.slice(0,200).map(t=>{const n=nr.get(t);return {t:t.name,s:(n?'يبعد '+fmtDist(n.d)+' • ':'')+'طوله '+fmtDist(polyLen(t.pts)),sel:S.trkSolo===t.id,fn:()=>trkSolo(t,true)}}))}
-function drawCur(){curLine.setLatLngs(CUR.pts.map(p=>[p[0],p[1]]))}
+function drawCur(){curLine.setLatLngs(segs(CUR.pts).map(g=>g.map(p=>[p[0],p[1]])))}
 function drawDest(){if(destMarker){map.removeLayer(destMarker);destMarker=null}
  if(!DEST){destLine.setLatLngs([]);return}
  destMarker=L.marker([DEST.lat,DEST.lon],{icon:L.divIcon({className:'',html:CHK,iconSize:[26,30],iconAnchor:[4,29]}),interactive:false}).addTo(map);
@@ -1443,7 +1447,7 @@ function onPos(p){const c=p.coords;gpsErr=null;
   if(np.hdg!=null&&!isNaN(np.hdg)&&np.spd>1)LASTCOURSE=np.hdg;else if(moving&&d>5)LASTCOURSE=bearing(POS,np)}
  POS=np;
  if(S.trackRec&&np.acc<60){const lp=CUR.pts[CUR.pts.length-1];
-  if(!lp||hav({lat:lp[0],lon:lp[1]},np)>=Math.max(5,np.acc/3)){CUR.pts.push([+np.lat.toFixed(6),+np.lon.toFixed(6),np.alt!=null?Math.round(np.alt):null,np.t]);curLine.addLatLng([np.lat,np.lon])}}
+  if(!lp||hav({lat:lp[0],lon:lp[1]},np)>=Math.max(5,np.acc/3)){CUR.pts.push([+np.lat.toFixed(6),+np.lon.toFixed(6),np.alt!=null?Math.round(np.alt):null,np.t]);drawCur()}}
  if(Date.now()-lastSave>15000){lastSave=Date.now();saveC();LS.set('trip',TRIP)}
  if(DEST&&hav(np,DEST)<Math.max(15,np.acc)&&!DEST.arrived){DEST.arrived=true;toast('🏁 وصلت إلى '+DEST.name,5000);try{navigator.vibrate&&navigator.vibrate([300,100,300])}catch(e){}}
  updPos();updSig();refresh()}
@@ -1717,8 +1721,8 @@ function dpPad(){const p=$('#dp-pad');if(DPI<0||!DPC[DPI]){p.style.display='none
   if(DPI<DPC.length-1)dpSelect(DPI+1);else dpSelect(-1)});
  p.querySelectorAll('.pad-done').forEach(b=>b.onclick=()=>{dpSelect(-1);if(b.classList.contains('pad-go')&&$('#co-cmp'))$('#co-cmp').click()})}
 function dpSync(){if(!DPR.length)return;const t=dpText();$('#dp').classList.toggle('bad',!parseCoord(t));$('#co-in').value=t;coPreview()}
-function coModeUI(){const dp=S.coMode!=='kb';$('#dp-wrap').style.display=dp?'':'none';$('#co-typed').style.display=dp?'none':'';$('#co-mode').textContent=dp?'⌨ كتابة':'▦ أرقام';}
-$('#co-mode').onclick=()=>{dpSelect(-1);S.coMode=S.coMode==='kb'?'dp':'kb';saveS();coModeUI();if(S.coMode!=='kb')dpLoad(DPF||(S.fmt==='DEC'?'DD':S.fmt));else $('#co-in').focus()};
+function coModeUI(){S.coMode='dp';const dp=true;$('#dp-wrap').style.display=dp?'':'none';$('#co-typed').style.display=dp?'none':'';}
+if(0)$('#co-mode').onclick=()=>{dpSelect(-1);S.coMode=S.coMode==='kb'?'dp':'kb';saveS();coModeUI();if(S.coMode!=='kb')dpLoad(DPF||(S.fmt==='DEC'?'DD':S.fmt));else $('#co-in').focus()};
 function renderCoord(){const inp=$('#co-in');if(!inp.value&&POS)inp.value=fmtLL(POS.lat,POS.lon);coModeUI();if(S.coMode!=='kb')dpLoad(DPF||(S.fmt==='DEC'?'DD':S.fmt));coPreview();
  const bb=$('#co-btns');bb.innerHTML=COEDIT?'<button class="btn pri full" id="co-apply">تطبيق على النقطة</button>':
   '<button class="btn pri big" id="co-cmp">🧭 انطلق بالبوصلة</button><button class="btn pri big" id="co-go">🗺 انطلق بالخريطة</button><button class="btn" id="co-save">حفظ كنقطة فقط</button>';
@@ -1906,7 +1910,7 @@ function toGPX(wpts,trks){const iso=t=>new Date(t).toISOString().replace(/\.\d{3
  wpts.forEach(w=>{s+=`  <wpt lat="${w.lat}" lon="${w.lon}">\n`+(w.ele!=null?`    <ele>${w.ele}</ele>\n`:'')+(w.time?`    <time>${iso(w.time)}</time>\n`:'')+
   `    <name>${xesc(w.name)}</name>\n`+(w.desc?`    <cmt>${xesc(w.desc)}</cmt>\n    <desc>${xesc(w.desc)}</desc>\n`:'')+`    <sym>${xesc(w.sym||'Flag, Blue')}</sym>\n  </wpt>\n`});
  trks.forEach(t=>{s+=`  <trk>\n    <name>${xesc(t.name)}</name>\n    <trkseg>\n`;
-  t.pts.forEach(p=>{s+=`      <trkpt lat="${p[0]}" lon="${p[1]}">`+(p[2]!=null?`<ele>${p[2]}</ele>`:'')+(p[3]?`<time>${iso(p[3])}</time>`:'')+'</trkpt>\n'});
+  segs(t.pts).forEach((g,gi)=>{if(gi)s+='    </trkseg>\n    <trkseg>\n';g.forEach(p=>{s+=`      <trkpt lat="${p[0]}" lon="${p[1]}">`+(p[2]!=null?`<ele>${p[2]}</ele>`:'')+(p[3]?`<time>${iso(p[3])}</time>`:'')+'</trkpt>\n'})});
   s+='    </trkseg>\n  </trk>\n'});
  return s+'</gpx>\n'}
 function safeName(n){return (n||'trek650').replace(/[\\/:*?"<>|]+/g,'_').slice(0,60)}
