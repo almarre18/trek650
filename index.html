@@ -1122,6 +1122,7 @@ const LS={get(k,d){try{const v=localStorage.getItem('t650.'+k);return v?JSON.par
  set(k,v){try{localStorage.setItem('t650.'+k,JSON.stringify(v));return true}catch(e){toast('تعذّر الحفظ — مساحة التخزين ممتلئة');return false}}};
 const S=Object.assign({fmt:'DDM',units:'metric',layer:'topo',autoCache:true,trackRec:true,wake:false,custom:'',
  f1:'dist',f2:'speed',c1:'hdg',c2:'dist'},LS.get('settings',{}));
+S.fmt='DDM';
 const saveS=()=>LS.set('settings',S);
 let WPTS=LS.get('wpts',[]);
 let TRACKS=LS.get('tracks',[]);
@@ -1592,8 +1593,6 @@ function renderWpt(){const w=WPTS.find(x=>x.id===CURW),el=$('#wpt-detail');if(!w
  el.innerHTML=`<div class="panel">
   <div class="kv"><span>الاسم</span><b>${esc(w.name)}</b></div>
   <div class="kv"><span>الموقع</span><b>${esc(fmtLL(w.lat,w.lon))}</b></div>
-  ${S.fmt!=='MGRS'?`<div class="kv"><span>MGRS</span><b>${esc(fmtLL(w.lat,w.lon,'MGRS'))}</b></div>`:''}
-  ${S.fmt!=='DEC'?`<div class="kv"><span>عشري</span><b>${w.lat.toFixed(6)}, ${w.lon.toFixed(6)}</b></div>`:''}
   <div class="kv"><span>الارتفاع</span><b>${fmtEle(w.ele)}</b></div>
   ${POS?`<div class="kv"><span>المسافة / الاتجاه</span><b>${fmtDist(hav(POS,w))} • ${Math.round(bearing(POS,w))}°</b></div>`:''}
   <div class="kv"><span>التاريخ</span><b>${w.time?new Date(w.time).toLocaleString('en-GB'):'--'}</b></div>
@@ -1681,9 +1680,9 @@ function dpFromLL(f,lat,lon){
  if(f==='UTM')return [pad(u.zone,2)+u.band,pad(Math.floor(u.e),7),pad(Math.floor(u.n),7)];
  const m=toMGRS(lat,lon).split(' ');return [pad(u.zone,2)+u.band+' '+m[1],m[2],m[3]]}
 const dpText=()=>DPR.join(' ');
-function dpLoad(f){f=DPT[f]?f:'DDM';const p=parseCoord($('#co-in').value)||(POS?{lat:POS.lat,lon:POS.lon}:null)||(map?{lat:map.getCenter().lat,lon:map.getCenter().lng}:{lat:25,lon:55});
+function dpLoad(f){f='DDM';const p=parseCoord($('#co-in').value)||(POS?{lat:POS.lat,lon:POS.lon}:null)||(map?{lat:map.getCenter().lat,lon:map.getCenter().lng}:{lat:25,lon:55});
  let r=dpFromLL(f,p.lat,p.lon);if(!r){f='DDM';r=dpFromLL(f,p.lat,p.lon)}DPF=f;DPR=r;
- $('#dp-fmts').innerHTML='';['DDM','DD','DMS','UTM','MGRS'].forEach(k=>{const c=document.createElement('button');c.className='chip'+(k===f?' on':'');
+ $('#dp-fmts').innerHTML='<span class="chip on">hddd°mm.mmm\' — صيغة جارمن</span>';[].forEach(k=>{const c=document.createElement('button');c.className='chip'+(k===f?' on':'');
   c.textContent={DDM:"hddd°mm.mmm'",DD:'hddd.ddddd°',DMS:'hddd°mm\'ss"',UTM:'UTM',MGRS:'MGRS'}[k];c.onclick=()=>{dpSync();dpLoad(k)};$('#dp-fmts').appendChild(c)});
  dpRender()}
 function dpHold(btn,fn){let t1,t2;const stop=()=>{clearTimeout(t1);clearInterval(t2)};
@@ -1735,9 +1734,8 @@ function renderCoord(){const inp=$('#co-in');if(!inp.value&&POS)inp.value=fmtLL(
  $('#co-map').onclick=()=>{const p=get();if(!p)return;follow=false;$('#locbtn').classList.remove('follow');go('map');setTimeout(()=>{map.setView([p.lat,p.lon],16);$('#cross').classList.add('on');updMapInfo()},60)};
  $('#co-me').onclick=()=>{if(!POS)return toast('بانتظار إشارة GPS');inp.value=fmtLL(POS.lat,POS.lon);coPreview()}}
 function coPreview(){const p=parseCoord($('#co-in').value),o=$('#co-out');
- if(!p){o.innerHTML=$('#co-in').value.trim()?'<div class="note" style="color:#b22">⚠️ إحداثيات غير صحيحة (تحقق من الدقائق والثواني أقل من 60، وخط العرض حتى 90).</div>':'<div class="note">أدخل الإحداثيات بالأعلى لعرض التحويل إلى جميع صيغ جارمن.</div>';return}
- o.innerHTML='<h4>التحويل (WGS 84)</h4>'+['DDM','DD','DMS','UTM','MGRS','DEC'].map(f=>`<div class="kv"><span dir="ltr">${esc(FMTS[f])}</span><b>${esc(fmtLL(p.lat,p.lon,f))}</b></div>`).join('')+
-  (POS?`<div class="kv"><span>المسافة / الاتجاه</span><b>${fmtDist(hav(POS,p))} • ${Math.round(bearing(POS,p))}°</b></div>`:'')}
+ if(!p){o.style.display='';o.innerHTML=$('#co-in').value.trim()?'<div class="note" style="color:#b22">⚠️ إحداثيات غير صحيحة (تحقق من الدقائق والثواني أقل من 60، وخط العرض حتى 90).</div>':'<div class="note">أدخل الإحداثيات بالأعلى لعرض التحويل إلى جميع صيغ جارمن.</div>';return}
+ o.style.display=POS?'':'none';o.innerHTML=POS?`<div class="kv"><span>المسافة / الاتجاه من موقعك</span><b>${fmtDist(hav(POS,p))} • ${Math.round(bearing(POS,p))}°</b></div>`:''}
 $('#co-in').oninput=coPreview;
 
 /* ============ compass ============ */
@@ -2130,7 +2128,7 @@ function renderSetup(){if(!renderSetup._t||Date.now()-renderSetup._t>60000){rend
  const row=(t,s,fn,sw)=>{const r=document.createElement('button');r.className='row';r.innerHTML=`<div class="rt"><b>${esc(t)}</b>${s?`<small>${esc(s)}</small>`:''}</div>${sw!=null?`<div class="sw ${sw?'on':''}"></div>`:''}`;r.onclick=fn;l.appendChild(r)};
  const sec=t=>{const d=document.createElement('div');d.className='sec';d.textContent=t;l.appendChild(d)};
  sec('صيغة الموقع');
- row('صيغة الإحداثيات',FMTS[S.fmt]+(S.fmt==='DDM'?'  (افتراضي جارمن)':''),()=>sheet('صيغة الإحداثيات',Object.keys(FMTS).map(k=>({t:FMTS[k]+(k==='DDM'?'  — افتراضي جارمن':''),s:POS?fmtLL(POS.lat,POS.lon,k):fmtLL(25.204812,55.270783,k),sel:S.fmt===k,fn:()=>{S.fmt=k;saveS();renderSetup()}}))));
+ row('صيغة الإحداثيات',"hddd°mm.mmm' — صيغة جارمن (ثابتة)",()=>{});
  row('المرجع (Map Datum)','WGS 84 — متوافق مع أجهزة جارمن',()=>toast('يستخدم التطبيق WGS 84 وهو الافتراضي في أجهزة جارمن'));
  sec('الوحدات');
  row('الوحدات',{metric:'متري (كم، م)',imperial:'إمبراطوري (ميل، قدم)',nautical:'بحري (nm، عقدة)'}[S.units],()=>sheet('الوحدات',[['metric','متري (كم، م)'],['imperial','إمبراطوري (ميل، قدم)'],['nautical','بحري (nm، عقدة)']].map(([k,t])=>({t,sel:S.units===k,fn:()=>{S.units=k;saveS();renderSetup()}}))));
