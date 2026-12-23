@@ -1291,23 +1291,37 @@ let ULAY=LS.get('ulayers',[]);
 function regUL(){ULAY.forEach(u=>{LAYERS['u_'+u.id]={name:'📦 '+u.name,url:'',max:u.max,kb:7,attr:u.attr||'',user:1};
  LAYERS['a_'+u.id]={name:'🔄 '+u.name.split(' — ')[0]+' + رمال (تلقائي)',auto:'u_'+u.id,max:19,kb:40,attr:(u.attr||'')+' | Imagery © Esri, Maxar, Earthstar Geographics',user:1}})}regUL();
 async function tileDelPrefix(p){const d=await db();return new Promise(res=>{const tx=d.transaction('tiles','readwrite');tx.objectStore('tiles').delete(IDBKeyRange.bound(p,p+'￿'));tx.oncomplete=()=>res();tx.onerror=()=>res()})}
-async function importPack(f){toast('جارٍ قراءة الخريطة…',60000);let u8;try{u8=new Uint8Array(await f.arrayBuffer())}catch(e){return toast('تعذّرت قراءة الملف')}
- const dv=new DataView(u8.buffer);let e=-1;for(let i=u8.length-22;i>=Math.max(0,u8.length-65558);i--)if(dv.getUint32(i,true)===0x06054b50){e=i;break}
- if(e<0)return toast('الملف ليس حزمة خرائط صالحة');let p=dv.getUint32(e+16,true);const n=dv.getUint16(e+10,true),dec=new TextDecoder();const ents=[];
- for(let k=0;k<n;k++){if(dv.getUint32(p,true)!==0x02014b50)break;const meth=dv.getUint16(p+10,true),csz=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),el=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),off=dv.getUint32(p+42,true);
-  ents.push({name:dec.decode(u8.subarray(p+46,p+46+nl)),meth,csz,off});p+=46+nl+el+cl}
- const data=x=>{const lo=x.off;return u8.subarray(lo+30+dv.getUint16(lo+26,true)+dv.getUint16(lo+28,true)).subarray(0,x.csz)};
+// Reads the pack piece by piece (File.slice), so large map files do not need to fit in memory.
+async function importPack(f){toast('جارٍ قراءة الخريطة…',600000);const dec=new TextDecoder();
+ const rd=async(o,n)=>new Uint8Array(await f.slice(o,o+n).arrayBuffer());
+ let tail;try{tail=await rd(Math.max(0,f.size-65558),Math.min(f.size,65558))}catch(e){return toast('تعذّرت قراءة الملف')}
+ let tv=new DataView(tail.buffer),e=-1;for(let i=tail.length-22;i>=0;i--)if(tv.getUint32(i,true)===0x06054b50){e=i;break}
+ if(e<0)return toast('الملف ليس حزمة خرائط صالحة');
+ let n=tv.getUint16(e+10,true),cdSize=tv.getUint32(e+12,true),cdOff=tv.getUint32(e+16,true);
+ const cd=await rd(cdOff,cdSize),cv=new DataView(cd.buffer);const ents=[];let p=0;
+ for(let k=0;k<n&&p+46<=cd.length;k++){if(cv.getUint32(p,true)!==0x02014b50)break;const meth=cv.getUint16(p+10,true),csz=cv.getUint32(p+20,true),nl=cv.getUint16(p+28,true),el=cv.getUint16(p+30,true),cl=cv.getUint16(p+32,true),off=cv.getUint32(p+42,true);
+  ents.push({name:dec.decode(cd.subarray(p+46,p+46+nl)),meth,csz,off});p+=46+nl+el+cl}
+ const blobOf=async x=>{const h=await rd(x.off,30),hv=new DataView(h.buffer);const st=x.off+30+hv.getUint16(26,true)+hv.getUint16(28,true);return f.slice(st,st+x.csz)};
  const me=ents.find(x=>x.name==='meta.json');if(!me||me.meth!==0)return toast('الملف ليس حزمة خرائط صالحة');
- let meta;try{meta=JSON.parse(dec.decode(data(me)))}catch(_){return toast('الملف ليس حزمة خرائط صالحة')}
+ let meta;try{meta=JSON.parse(await (await blobOf(me)).text())}catch(_){return toast('الملف ليس حزمة خرائط صالحة')}
  const lid='u_'+meta.id,tiles=ents.filter(x=>x.meth===0&&/^\d+\/\d+\/\d+\.(jpg|png)$/.test(x.name));if(!tiles.length)return toast('لا توجد بلاطات في الملف');
- await tileDelPrefix(lid+'/');const d=await db();let bytes=0;
- for(let i=0;i<tiles.length;i+=150){await new Promise(res=>{const tx=d.transaction('tiles','readwrite'),st=tx.objectStore('tiles');
-   tiles.slice(i,i+150).forEach(x=>{const b=data(x);bytes+=b.length;st.put(new Blob([b.slice()],{type:/png$/.test(x.name)?'image/png':'image/jpeg'}),lid+'/'+x.name.replace(/\.(jpg|png)$/,''))});
-   tx.oncomplete=res;tx.onerror=res});toast('جارٍ الحفظ… '+Math.min(100,Math.round((i+150)/tiles.length*100))+'%',60000)}
- ULAY=ULAY.filter(x=>x.id!==meta.id);ULAY.push({id:meta.id,name:meta.name,max:meta.max||9,attr:meta.attr||'',b:meta.bounds,n:tiles.length,bytes});LS.set('ulayers',ULAY);regUL();
  try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(_){}
- setBase('a_'+meta.id);toast('تمت إضافة «'+meta.name+'» ✓ — تتحول للرمال تلقائيًا عند التقريب',4500);
+ await tileDelPrefix(lid+'/');const d=await db();let bytes=0;
+ for(let i=0;i<tiles.length;i+=200){const part=tiles.slice(i,i+200);
+  // read one contiguous slice for the batch, then cut each tile out of it
+  const lo=Math.min(...part.map(x=>x.off)),hi=Math.max(...part.map(x=>x.off+30+x.name.length+64+x.csz));const buf=await rd(lo,Math.min(f.size,hi)-lo),bv=new DataView(buf.buffer);
+  await new Promise(res=>{const tx=d.transaction('tiles','readwrite'),st=tx.objectStore('tiles');
+   part.forEach(x=>{const o=x.off-lo,s0=o+30+bv.getUint16(o+26,true)+bv.getUint16(o+28,true);const b=buf.slice(s0,s0+x.csz);bytes+=b.length;
+    st.put(new Blob([b],{type:/png$/.test(x.name)?'image/png':'image/jpeg'}),lid+'/'+x.name.replace(/\.(jpg|png)$/,''))});
+   tx.oncomplete=res;tx.onerror=res});toast('جارٍ الحفظ… '+Math.min(100,Math.round((i+200)/tiles.length*100))+'%',600000)}
+ const pe=ents.find(x=>x.name==='pois.json');let np=0;
+ if(pe){try{const txt=await (await blobOf(pe)).text();np=JSON.parse(txt).length;await tilePut('pois/'+meta.id,new Blob([txt],{type:'application/json'}))}catch(_){}}
+ ULAY=ULAY.filter(x=>x.id!==meta.id);ULAY.push({id:meta.id,name:meta.name,max:meta.max||9,attr:meta.attr||'',b:meta.bounds,n:tiles.length,bytes,np});LS.set('ulayers',ULAY);regUL();loadPPOI();
+ setBase('a_'+meta.id);toast('تمت إضافة «'+meta.name+'» ✓'+(np?' — '+np.toLocaleString('en')+' مكان للبحث':''),5000);
  follow=false;$('#locbtn').classList.remove('follow');STACK.length=0;STACK.push('menu');show('map');setTimeout(()=>map.setView(POS?[POS.lat,POS.lon]:[24,45],POS?9:6),80)}
+/* searchable places that come with map packs (kept on this device only) */
+let PPOI=[];const PCLS={w:['بئر/ماء','#1f6fd6'],m:['جبل','#7a4a1e'],r:['روضة','#3a8a2a'],d:['طعس/رمال','#c0702a'],q:['قاع/سبخة','#5a7a9a'],v:['قرية','#303030'],c:['مدينة','#202020'],f:['وقود','#d02020'],o:['وادي/شعيب','#2a6aa0'],p:['مكان','#505050'],s:['خدمات','#6a3a8a']};
+async function loadPPOI(){const all=[];for(const u of ULAY){if(!u.np)continue;try{const b=await tileGet('pois/'+u.id);if(!b)continue;JSON.parse(await b.text()).forEach(x=>all.push({name:x[0],lon:x[1],lat:x[2],lat_:x[2],c:x[3],src:u.name,n:normAr(x[0])}))}catch(_){}}PPOI=all;if(CURV==='where')renderWhere()}
 $('#pack-in').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)importPack(f)};
 function layerDef(id){const L=Object.assign({},LAYERS[id]||LAYERS.topo);if(id==='custom')L.url=S.custom;return L}
 function tileURL(id,z,x,y){const L=layerDef(id);const sub=L.sub?L.sub[Math.abs(x+y)%L.sub.length]:'a';
@@ -1667,8 +1681,15 @@ function renderWhere(){const l=$('#where-list');l.innerHTML='';const q=normAr($(
  else if(POS)arr.sort((a,b)=>hav(POS,a)-hav(POS,b));
  const LIM=200,s=document.createElement('div');s.className='sec';
  s.textContent=q?('نتائج البحث ('+arr.length+')'+(arr.length>LIM?' — أول '+LIM:'')):('نقاط الطريق ('+WPTS.length+')'+(arr.length>LIM?' — الأقرب '+LIM+'، ابحث للباقي':''));l.appendChild(s);
- if(!arr.length){const e=document.createElement('div');e.className='empty';e.textContent=q?'لا توجد نتائج — جرّب جزءًا من الاسم':'لا توجد نقاط محفوظة';l.appendChild(e)}
- arr.slice(0,LIM).forEach(w=>{add(FLAG(w.color),w.name,fmtLL(w.lat,w.lon)+(w.grp?'  •  '+w.grp:''),()=>wherePick(w),w.id);if(q)l.lastChild.querySelector('b').innerHTML=hl(w.name,q)})}
+ if(!arr.length&&!(q&&PPOI.some(x=>x.n.includes(q)))){const e=document.createElement('div');e.className='empty';e.textContent=q?'لا توجد نتائج — جرّب جزءًا من الاسم':'لا توجد نقاط محفوظة';l.appendChild(e)}
+ arr.slice(0,LIM).forEach(w=>{add(FLAG(w.color),w.name,fmtLL(w.lat,w.lon)+(w.grp?'  •  '+w.grp:''),()=>wherePick(w),w.id);if(q)l.lastChild.querySelector('b').innerHTML=hl(w.name,q)})
+ if(PPOI.length){let pa;const k=POS?Math.cos(POS.lat*D2R):1,dd=x=>POS?((x.lat-POS.lat)**2+((x.lon-POS.lon)*k)**2):0;
+  if(q){pa=PPOI.filter(x=>q.split(/\s+/).every(t=>x.n.includes(t)||(PCLS[x.c]&&normAr(PCLS[x.c][0]).includes(t))));pa.sort((a,b)=>((b.n.startsWith(q)?1:0)-(a.n.startsWith(q)?1:0))||dd(a)-dd(b))}
+  else if(POS){pa=PPOI.filter(x=>x.c!=='s'&&x.c!=='f').map(x=>[dd(x),x]).sort((a,b)=>a[0]-b[0]).slice(0,40).map(x=>x[1])}else pa=[];
+  if(pa.length||q){const s2=document.createElement('div');s2.className='sec';s2.textContent=(q?'من الخرائط المستوردة ('+pa.length+')':'أقرب الأماكن من الخرائط المستوردة')+(pa.length>LIM?' — أول '+LIM:'');l.appendChild(s2)}
+  pa.slice(0,LIM).forEach(x=>{const cl=PCLS[x.c]||PCLS.p;const r=document.createElement('button');r.className='row';
+   r.innerHTML=`<div class="ri" style="display:flex;align-items:center;justify-content:center"><i style="width:14px;height:14px;border-radius:50%;background:${cl[1]};border:2px solid #fff;box-shadow:0 0 0 1px #0004"></i></div><div class="rt"><b>${q?hl(x.name,q):esc(x.name)}</b><small>${esc(fmtLL(x.lat,x.lon))}  •  ${cl[0]}</small></div><div class="rv">${POS?fmtDist(hav(POS,x))+' '+arrowFor(bearing(POS,x)):''}</div>`;
+   r.onclick=()=>sheet(x.name,[{t:'🧭 انطلق بالبوصلة',fn:()=>goCompass(x.lat,x.lon,x.name)},{t:'🗺 انطلق بالخريطة',fn:()=>setDest(x.lat,x.lon,x.name)},{t:'📍 حفظ كنقطة',fn:()=>{addWpt(x.lat,x.lon,x.name,null,{grp:x.src});toast('تم حفظ '+x.name)}}]);l.appendChild(r)})}}
 function wherePick(w){sheet(w.name,[{t:'🧭 انطلق بالبوصلة',fn:()=>goCompass(w.lat,w.lon,w.name)},{t:'🗺 انطلق بالخريطة',fn:()=>setDest(w.lat,w.lon,w.name)},{t:'ℹ️ تفاصيل النقطة',fn:()=>openWpt(w.id)}])}
 
 /* ============ coordinates view ============ */
@@ -2068,7 +2089,7 @@ function renderDL(){const b=$('#dl-body');
  const al=$('#dl-areas');al.innerHTML='';ULAY.forEach(u=>{const r=document.createElement('button');r.className='row';
   r.innerHTML=`<div class="ri" style="display:flex;align-items:center;justify-content:center;background:#1f6fd6;border-radius:8px;font-size:20px">📦</div><div class="rt"><b>${esc(u.name)}</b><small>حتى مستوى ${u.max} • ${u.n.toLocaleString('en')} بلاطة • ${fmtBytes(u.bytes||0)}</small></div>`;
   r.onclick=()=>sheet(u.name,[{t:'عرض على الخريطة',fn:()=>{setBase('a_'+u.id);follow=false;$('#locbtn').classList.remove('follow');go('map');setTimeout(()=>map.setView(POS?[POS.lat,POS.lon]:[24,45],POS?9:6),60)}},
-   {t:'حذف من الجهاز',fn:()=>setTimeout(()=>confirmIt('حذف «'+u.name+'» من الجهاز؟',async()=>{await tileDelPrefix('u_'+u.id+'/');ULAY=ULAY.filter(x=>x!==u);LS.set('ulayers',ULAY);delete LAYERS['u_'+u.id];delete LAYERS['a_'+u.id];if(S.layer==='u_'+u.id||S.layer==='a_'+u.id)setBase('topo');renderDL();toast('تم الحذف')},'حذف'),30)}]);al.appendChild(r)});
+   {t:'حذف من الجهاز',fn:()=>setTimeout(()=>confirmIt('حذف «'+u.name+'» من الجهاز؟',async()=>{await tileDelPrefix('u_'+u.id+'/');await tileDelKeys(['pois/'+u.id]);ULAY=ULAY.filter(x=>x!==u);LS.set('ulayers',ULAY);delete LAYERS['u_'+u.id];delete LAYERS['a_'+u.id];if(S.layer==='u_'+u.id||S.layer==='a_'+u.id)setBase('topo');renderDL();toast('تم الحذف')},'حذف'),30)}]);al.appendChild(r)});
  if(!AREAS.length&&!ULAY.length)al.innerHTML='<div class="empty">لم تُنزَّل أي خرائط بعد</div>';
  AREAS.slice().reverse().forEach(a=>{const r=document.createElement('button');r.className='row';
   r.innerHTML=`<div class="ri" style="display:flex;align-items:center;justify-content:center;background:${a.corr?'#8e44c9':'#16a085'};border-radius:8px">${svgI(a.corr?'tracks':'dl',24)}</div><div class="rt"><b>${esc(a.name)}</b><small>${esc((LAYERS[a.lid]||{}).name||a.lid)} • Z${a.z1}–${a.z2}${a.corr?' • شريط ±'+fmtDist(a.corr.w):''} • ${(a.n||0).toLocaleString('en')} بلاطة • ${fmtBytes(a.bytes||0)}</small></div>`;
@@ -2260,7 +2281,7 @@ window.addEventListener('popstate',()=>{if(CURV!=='menu'){back();history.pushSta
 try{history.pushState(null,'',location.href)}catch(e){}
 
 /* ============ boot ============ */
-if(S.night)document.body.classList.add('night');if(S.sharp)document.body.classList.add('sharp');applyBg();renderMenu();setTimeout(gcTrack,1500);setTimeout(askBase,2500);initMap();show('menu');updSig();startGPS();applyWake();
+if(S.night)document.body.classList.add('night');if(S.sharp)document.body.classList.add('sharp');applyBg();renderMenu();setTimeout(loadPPOI,800);setTimeout(gcTrack,1500);setTimeout(askBase,2500);initMap();show('menu');updSig();startGPS();applyWake();
 setInterval(()=>{if(CURV==='map')renderFields($('#v-map'))},2000);
 </script>
 <script>if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});</script>
